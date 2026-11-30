@@ -87,17 +87,18 @@ the post being gone by the time they hit submit.
 
 ## Shared shapes
 
-UserPublic: { id, email, displayName, createdAt }   - the signed-in user, to that user
-UserSummary: { id, displayName }                    - another user as a byline on a post
+UserPublic: { id, displayName }   - the signed-in user, in register and login responses
+UserSummary: { id, displayName }  - another user as a byline on a post
 PostPublic: { id, authorId, title, body, publishedAt }
 CommentPublic: { id, postId, authorId, body, createdAt }
 
 UserPublic doesn't have passwordHash in it. The client never has a reason to see that, so
 I just left it out of the contract completely.
 
-UserSummary is deliberately smaller than UserPublic. Showing a byline on the public feed is
-not a reason to hand every reader that author's email address, so the two are separate shapes
-rather than one shape used in both places. UserSummary is the allowlist in
+Lecture 22: UserPublic used to be { id, email, displayName, createdAt }. The client only ever
+uses the display name, and it kept the whole object in localStorage, so register and login
+now return the same toPublicUser() shape as UserSummary (D-027). Showing a byline on the
+public feed is not a reason to hand every reader that author's email address either. UserSummary is the allowlist in
 server/src/dto/user.dto.js: a field added to the User model later stays private until someone
 adds it there on purpose (Lecture 15).
 
