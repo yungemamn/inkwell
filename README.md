@@ -145,3 +145,37 @@ cd server && npm test            # Jest: unit + integration
 cd client && npx vitest run      # Vitest: component tests
 npx playwright test              # Playwright: E2E, from the repo root (starts both dev servers itself)
 ```
+
+## Deployment (Lecture 21)
+
+Inkwell uses Continuous Delivery, not Continuous Deployment. Every green CI
+run on `main` deploys the server image to staging by itself. Production only
+changes when someone runs the "Deploy to Production" workflow by hand.
+
+| Part | Render resource | How it deploys |
+|------|-----------------|----------------|
+| Server (`server/`) | `inkwell-staging`, `inkwell-production` (image-backed, from `render.yaml`) | `cd-staging.yml` after CI passes on main; `cd-production.yml` by hand with a full SHA |
+| Database | `inkwell-db` (free, shared by both, expires after 30 days) | created by the Blueprint |
+| Client (`client/`) | `inkwell-client` static site | Render builds it on every push to main |
+
+What GitHub needs before the deploy workflows do anything:
+
+- Environment `staging` with secret `RENDER_DEPLOY_HOOK` (staging's deploy hook)
+- Environment `production` with secret `RENDER_DEPLOY_HOOK` (production's hook) and a required reviewer
+- Repository variables `STAGING_URL` and `PRODUCTION_URL`, no trailing slash
+
+Until `STAGING_URL` is set, "Deploy to Staging" and "Staging Uptime Check"
+are skipped instead of failing.
+
+Checking a deployment by hand:
+
+```
+curl https://<your-staging-url>/api/health
+# → {"status":"ok","service":"inkwell-api"}
+docker run --rm -i -e BASE_URL=https://<your-staging-url> grafana/k6:latest run - < load-tests/feed.k6.js
+```
+
+The same k6 script runs against the local Compose stack with
+`BASE_URL=http://host.docker.internal:3000`. Run `load-tests/feed-stress.k6.js`
+against staging only, never production. Results go in
+`docs/quality/STRESS-TEST-RESULTS.md`.
