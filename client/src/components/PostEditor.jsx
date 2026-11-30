@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getToken } from "../lib/auth";
+import { useAuth } from "../lib/auth-context";
 
 const STATES = { IDLE: "idle", EDITING: "editing", PUBLISHING: "publishing" };
 
@@ -11,6 +12,7 @@ export function PostEditor() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [errorMessage, setErrorMessage] = useState(null);
+  const { signOut } = useAuth();
   const navigate = useNavigate();
 
   async function handlePublish() {
@@ -29,6 +31,14 @@ export function PostEditor() {
         // sending it would only suggest the client's claim still counts.
         body: JSON.stringify({ title, body }),
       });
+
+      if (response.status === 401) {
+        // Lecture 22: the 15-minute access token (Lecture 6) has expired,
+        // so the user is not really signed in any more.
+        signOut();
+        navigate("/login");
+        return;
+      }
 
       if (!response.ok) {
         const { error } = await response.json();

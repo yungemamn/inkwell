@@ -7,6 +7,7 @@ import bcrypt from "bcrypt";
 import { UserRepository } from "../repositories/user.repository.js";
 import { assertNonEmpty, ValidationError } from "../utils/validation.js";
 import { TokenService } from "./token.service.js";
+import { toPublicUser } from "../dto/user.dto.js";
 
 class EmailAlreadyRegisteredError extends Error {}
 class WeakPasswordError extends Error {}
@@ -17,17 +18,6 @@ class InvalidCredentialsError extends Error {}
 // password length already was one (since Lecture 6).
 const BCRYPT_COST_FACTOR = 10; // see Lecture 15 for the security tradeoff this number encodes
 const MIN_PASSWORD_LENGTH = 8;
-
-// UserPublic from docs/design/api-contract.md. The row from UserRepository
-// still has passwordHash on it, so I strip it here before it goes out.
-function toUserPublic(user) {
-  return {
-    id: user.id,
-    email: user.email,
-    displayName: user.displayName,
-    createdAt: user.createdAt,
-  };
-}
 
 export const AuthService = {
   async register({ email, displayName, password }) {
@@ -57,7 +47,11 @@ export const AuthService = {
     }
 
     const tokens = TokenService.issueTokens(user);
-    return { user: toUserPublic(user), ...tokens };
+    // Lecture 22: return only the public fields from the shared DTO
+    // (Lecture 16), never the database row. The old toUserPublic() here
+    // already dropped passwordHash, but still sent email and createdAt,
+    // and the client kept them in localStorage.
+    return { user: toPublicUser(user), ...tokens };
   },
 
   async login({ email, password }) {
@@ -71,17 +65,15 @@ export const AuthService = {
     }
 
     const user = await UserRepository.findByEmail(email);
-    if (!user) {
-      throw new InvalidCredentialsError();
-    }
-
-    const matches = await bcrypt.compare(password, user.passwordHash);
-    if (!matches) {
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+      // Lecture 22: an unknown email or a wrong password is logged the same
+      // way. Before this, only the non-string case above was logged.
+      logger.warn({ event: "auth.login.failed", email }, "Failed login attempt");
       throw new InvalidCredentialsError();
     }
 
     const tokens = TokenService.issueTokens(user);
-    return { user: toUserPublic(user), ...tokens };
+    return { user: toPublicUser(user), ...tokens };
   },
 };
 

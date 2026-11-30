@@ -36,8 +36,9 @@ test("a user who registers can log in with the same email and password (US-01, U
   // Assert: login finds the same user that register saved
   expect(loginRes.status).toBe(200);
   expect(loginRes.body.user.id).toBe(registerRes.body.user.id);
-  expect(loginRes.body.user.email).toBe("bob@example.com");
-  expect(loginRes.body.user).not.toHaveProperty("passwordHash");
+  // Lecture 22: login now returns only toPublicUser()'s fields. This used
+  // to assert that user.email came back, which was the leak itself.
+  expect(loginRes.body.user).toEqual({ id: registerRes.body.user.id, displayName: "Bob" });
   expect(loginRes.body.accessToken).toEqual(expect.any(String));
   expect(loginRes.body.refreshToken).toEqual(expect.any(String));
 
@@ -61,6 +62,9 @@ test("the wrong password after registering is rejected (US-02 extension)", async
     .send({ email: "bob@example.com", password: "wrongpassword" });
 
   expect(loginRes.status).toBe(401);
-  expect(loginRes.body.error.code).toBe("INVALID_CREDENTIALS");
+  expect(loginRes.body.error).toEqual({
+    code: "INVALID_CREDENTIALS",
+    message: "Invalid email or password.",
+  });
   expect(loginRes.body).not.toHaveProperty("accessToken");
 });
