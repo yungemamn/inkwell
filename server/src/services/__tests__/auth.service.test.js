@@ -21,9 +21,22 @@ jest.unstable_mockModule("../../repositories/user.repository.js", () => ({
 jest.unstable_mockModule("../token.service.js", () => ({
   TokenService: mockTokenService,
 }));
+// Lecture 22: a stub logger, so the failed-login path can be checked
+// without pino writing to stdout during the test run.
+const mockLogger = { warn: jest.fn() };
+jest.unstable_mockModule("../../lib/logger.js", () => ({
+  logger: mockLogger,
+}));
 
-const { AuthService, EmailAlreadyRegisteredError, WeakPasswordError, ValidationError } =
-  await import("../auth.service.js");
+const { default: bcrypt } = await import("bcrypt");
+
+const {
+  AuthService,
+  EmailAlreadyRegisteredError,
+  WeakPasswordError,
+  InvalidCredentialsError,
+  ValidationError,
+} = await import("../auth.service.js");
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -82,5 +95,76 @@ describe("AuthService.register", () => {
     await expect(
       AuthService.register({ email: "a@x.com", displayName: "Alice", password: "correcthorse" })
     ).rejects.toBeInstanceOf(EmailAlreadyRegisteredError);
+  });
+});
+
+describe("AuthService responses (Lecture 22)", () => {
+  test("register returns only public user fields, never passwordHash or email", async () => {
+    mockUserRepository.findByEmail.mockResolvedValue(null);
+    mockUserRepository.create.mockResolvedValue({
+      id: "u1",
+      email: "a@x.com",
+      displayName: "Alice",
+      passwordHash: "$2b$10$secret",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    });
+
+    const { user } = await AuthService.register({
+      email: "a@x.com",
+      displayName: "Alice",
+      password: "correcthorse",
+    });
+
+    expect(user).toEqual({ id: "u1", displayName: "Alice" });
+  });
+});
+
+describe("AuthService.login", () => {
+  test("rejects a wrong password with InvalidCredentialsError, not a crash", async () => {
+    mockUserRepository.findByEmail.mockResolvedValue({
+      id: "u1",
+      email: "a@x.com",
+      displayName: "Alice",
+      passwordHash: await bcrypt.hash("correcthorse", 4),
+    });
+
+    await expect(
+      AuthService.login({ email: "a@x.com", password: "wrong-password" })
+    ).rejects.toBeInstanceOf(InvalidCredentialsError);
+  });
+
+  // In this repo the logger was already imported (Lecture 16), so a wrong
+  // password never crashed. What was missing is the log line itself: only
+  // a non-string email/password was logged, a wrong password was silent.
+  test("logs a wrong password as an auth.login.failed event", async () => {
+    mockUserRepository.findByEmail.mockResolvedValue({
+      id: "u1",
+      email: "a@x.com",
+      displayName: "Alice",
+      passwordHash: await bcrypt.hash("correcthorse", 4),
+    });
+
+    await expect(
+      AuthService.login({ email: "a@x.com", password: "wrong-password" })
+    ).rejects.toBeInstanceOf(InvalidCredentialsError);
+
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      { event: "auth.login.failed", email: "a@x.com" },
+      "Failed login attempt"
+    );
+  });
+
+  test("returns tokens and only public user fields for the right password", async () => {
+    mockUserRepository.findByEmail.mockResolvedValue({
+      id: "u1",
+      email: "a@x.com",
+      displayName: "Alice",
+      passwordHash: await bcrypt.hash("correcthorse", 4),
+    });
+
+    const result = await AuthService.login({ email: "a@x.com", password: "correcthorse" });
+
+    expect(result.user).toEqual({ id: "u1", displayName: "Alice" });
+    expect(result.accessToken).toBe("fake-access");
   });
 });

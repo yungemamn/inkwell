@@ -15,6 +15,10 @@
 // so PostEditor no longer sends authorId at all. The saved user stays
 // because the UI will want the display name, but nothing sends it to the
 // server as a claim about who is posting.
+//
+// Lecture 22: components no longer call these directly. They use
+// useAuth() from auth-context.js, which keeps React state and storage in
+// step, and the saved user is now only { id, displayName }.
 
 const TOKEN_KEY = "inkwell_access_token";
 const USER_KEY = "inkwell_user";
@@ -36,8 +40,11 @@ export function saveUser(user) {
 }
 
 export function getUser() {
-  const raw = localStorage.getItem(USER_KEY);
-  return raw ? JSON.parse(raw) : null;
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY));
+  } catch {
+    return null; // corrupted value: treat as signed out
+  }
 }
 
 export function clearUser() {
