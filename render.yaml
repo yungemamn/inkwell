@@ -1,0 +1,75 @@
+# render.yaml
+#
+# Section 4.3b's Infrastructure as Code, made concrete: this file
+# declares Inkwell's free-tier infrastructure once, reproducibly,
+# rather than clicking it together by hand in Render's dashboard.
+#
+# The image tag below is the first deploy only: c550fd8 is the newest
+# main commit whose CI run passed (its prepare-deployment-artifact job
+# pushed this exact tag to GHCR). After that, cd-staging.yml and
+# cd-production.yml choose the tag through each service's deploy hook.
+# Everything in the URL except the tag must keep matching this file.
+
+services:
+  - type: web
+    name: inkwell-staging
+    runtime: image
+    plan: free
+    image:
+      url: ghcr.io/yungemamn/inkwell-server:c550fd8bd32cc7e9a5f6f9d08d69f890c4d80df9
+      creds:
+        fromRegistryCreds:
+          name: ghcr-read-packages
+          # GHCR images start private. This Render registry credential
+          # (a GitHub token with read:packages) lets Render pull it.
+    healthCheckPath: /api/health
+    # Render keeps the old version serving until the new one answers
+    # this path, so a version that cannot start never replaces it.
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: inkwell-db
+          property: connectionString
+      - key: NODE_ENV
+        value: staging
+      - key: ACCESS_TOKEN_SECRET
+        generateValue: true
+      - key: REFRESH_TOKEN_SECRET
+        generateValue: true
+        # generateValue: Render makes a separate random value per
+        # service, so the secrets never appear in this file and a
+        # staging token does not work in production.
+
+  - type: web
+    name: inkwell-production
+    runtime: image
+    plan: free
+    image:
+      url: ghcr.io/yungemamn/inkwell-server:c550fd8bd32cc7e9a5f6f9d08d69f890c4d80df9
+      creds:
+        fromRegistryCreds:
+          name: ghcr-read-packages
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: inkwell-db
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      - key: ACCESS_TOKEN_SECRET
+        generateValue: true
+      - key: REFRESH_TOKEN_SECRET
+        generateValue: true
+
+databases:
+  - name: inkwell-db
+    plan: free
+    # Section 4.3b's free-tier caveat, encoded directly in the file
+    # that provisions it: this database expires 30 days after creation
+    # on Render's free plan and must be recreated or upgraded — flagged
+    # here explicitly, not discovered by surprise in production.
+    #
+    # Both services share this one database (a workspace gets only one
+    # free Postgres). Staging migrations therefore reach production's
+    # data: keep migrations backward compatible (add, don't drop/rename).
